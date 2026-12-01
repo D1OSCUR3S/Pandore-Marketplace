@@ -1,0 +1,23 @@
+manifest_version = 1
+id = "org.pandore.apple-notes"
+version = "0.1.0"
+name = "addon.name"
+icon = "icon.svg"
+description = "addon.description"
+license = "MIT"
+tier = "native"
+api = ">=0.1.0, <0.2.0"
+
+[capabilities]
+required = [{ name = "storage.kv" }, { name = "ui.text-input" }]
+optional = [{ name = "clipboard.write", reason = "reason.copy-note" }]
+
+[[binaries]]
+os = "macos"
+arch = "arm64"
+path = "bin/pandore-apple-notes"
+entry = "pandore-process-1"
+
+[localization]
+default_locale = "en"
+resources = "locales"
