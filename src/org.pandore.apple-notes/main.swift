@@ -38,6 +38,8 @@ nonisolated(unsafe) var readOnly = false
 /// The open note changed since the last save.
 nonisolated(unsafe) var dirty = false
 nonisolated(unsafe) var clipboard = false
+/// Ids of the notes this addon created since it started.
+nonisolated(unsafe) var createdHere = Set<String>()
 /// Delete was pressed once; the next press deletes.
 nonisolated(unsafe) var armed = false
 /// String key of the last status line, and whether it is an error.
@@ -100,16 +102,16 @@ func osascript(_ source: String, _ args: [String] = []) -> Result<String, Script
 let listScript = """
 on run
   tell application "Notes"
-    set ids to id of every note
-    set texts to plaintext of every note
-    set dates to modification date of every note
-    set locks to password protected of every note
+    set noteIds to id of every note
+    set noteTexts to plaintext of every note
+    set noteDates to modification date of every note
+    set noteLocks to password protected of every note
   end tell
-  set now to current date
+  set nowDate to current date
   set out to {}
-  repeat with i from 1 to count of ids
-    if item i of locks is false then
-      set end of out to (item i of ids) & (character id 31) & ((now - (item i of dates)) as integer as text) & (character id 31) & (item i of texts)
+  repeat with i from 1 to count of noteIds
+    if item i of noteLocks is false then
+      set end of out to (item i of noteIds) & (character id 31) & ((nowDate - (item i of noteDates)) as integer as text) & (character id 31) & (item i of noteTexts)
     end if
   end repeat
   set AppleScript's text item delimiters to (character id 30)
@@ -163,7 +165,7 @@ func save() {
               tell application "Notes" to return id of (make new note with properties {body:item 1 of argv})
             end run
             """, [html(note.text)])
-        if case let .success(id) = result { notes[i].id = id }
+        if case let .success(id) = result { notes[i].id = id; createdHere.insert(id) }
     } else {
         result = osascript("""
             on run argv
@@ -217,11 +219,13 @@ func open(_ i: Int) {
     }
 }
 
-/// Back to the list. A note left empty is deleted, so "new" then "back"
-/// leaves nothing behind.
+/// Back to the list. A note created here and left empty is deleted, so "new"
+/// then "back" leaves nothing behind. A note that was already in Notes is
+/// never deleted this way.
 func close() {
     save()
-    if let i = selected, notes[i].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !readOnly {
+    if let i = selected, notes[i].id.isEmpty || createdHere.contains(notes[i].id),
+       notes[i].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !readOnly {
         remove(i)
     }
     selected = nil
@@ -379,17 +383,23 @@ var addon = PandoreNativeAddon(ctx: nil, on_event: { _, ptr, len in
         work.sync { save() }
         return
     }
-    // Events return at once; Apple Events run on the work queue, so a
-    // consent prompt does not hold the event past its deadline.
-    work.async {
-        switch type {
-        case "start":
+    if type == "start" {
+        // The host wants a tree before `start` is done: render the loading
+        // list now, read Notes after.
+        work.sync {
             let stored = call("kv_get", ["key": "pinned"]).1 as? String
             pinned = stored?.isEmpty == false ? stored : nil
             clipboard = granted("clipboard.write")
             render()
-            call("timer_set", ["id": refreshTimer, "interval_ms": 15000, "repeat": true])
-            refresh()
+        }
+        call("timer_set", ["id": refreshTimer, "interval_ms": 15000, "repeat": true])
+        work.async { refresh(); render() }
+        return
+    }
+    // Events return at once; Apple Events run on the work queue, so a
+    // consent prompt does not hold the event past its deadline.
+    work.async {
+        switch type {
         case "grants-changed":
             clipboard = granted("clipboard.write")
         case "timer":
