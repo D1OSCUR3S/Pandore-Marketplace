@@ -29,6 +29,9 @@ MAX_INDEX_BYTES = 1024 * 1024
 MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
 MAX_UNPACKED_BYTES = 256 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES = 4096
+MAX_ICON_BYTES = 64 * 1024
+MAX_NAME_CHARS = 64
+MAX_DESCRIPTION_CHARS = 1000
 
 OSES = {"macos", "linux", "windows"}
 ARCHES = {"arm64", "x86_64"}
@@ -189,6 +192,7 @@ def read_addon(addon_dir):
     if homepage is not None and not (isinstance(homepage, str) and is_https_url(homepage)):
         raise Fail(f"homepage must be an https URL: {homepage!r}")
     origin = homepage or REPO_URL
+    name_by_locale, description_by_locale = display_texts(addon_dir, m)
     entry = {
         "id": addon_id,
         "version": version,
@@ -198,7 +202,47 @@ def read_addon(addon_dir):
         "artifacts": [],
         "origin": origin,
     }
+    if name_by_locale:
+        entry["name"] = name_by_locale
+    if description_by_locale:
+        entry["description"] = description_by_locale
+    if "icon" in m:
+        icon = (addon_dir / m["icon"]).read_text(encoding="utf-8")
+        if len(icon.encode("utf-8")) > MAX_ICON_BYTES or "<svg" not in icon:
+            raise Fail(f"icon must be an SVG of at most {MAX_ICON_BYTES} bytes")
+        entry["icon"] = icon
     return entry, platforms
+
+
+def display_texts(addon_dir, m):
+    """Name and description by locale, resolved from the addon's locale files.
+
+    A manifest value that is no key of a locale file is taken as literal text.
+    """
+    loc = m.get("localization", {})
+    strings = {}
+    if isinstance(loc, dict) and "resources" in loc:
+        for f in sorted((addon_dir / loc["resources"]).glob("*.toml")):
+            try:
+                strings[f.stem] = tomllib.loads(f.read_text(encoding="utf-8"))
+            except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+                raise Fail(f"{f.name} is not valid TOML: {e}")
+    out = []
+    for field, limit in (("name", MAX_NAME_CHARS), ("description", MAX_DESCRIPTION_CHARS)):
+        key = m.get(field)
+        texts = {}
+        if isinstance(key, str) and key.strip():
+            for locale, table in strings.items():
+                if isinstance(table.get(key), str):
+                    texts[locale] = table[key]
+            if not texts:
+                default = loc.get("default_locale", "en") if isinstance(loc, dict) else "en"
+                texts[default] = key
+        for locale, text in texts.items():
+            if not text.strip() or len(text) > limit:
+                raise Fail(f"{field} ({locale}): blank or longer than {limit} characters")
+        out.append(texts)
+    return out
 
 
 def collect_files(addon_dir):
