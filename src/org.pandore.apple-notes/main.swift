@@ -10,6 +10,7 @@
 // formatting is lost. Notes with attachments open read only, so an image or a
 // file is never dropped. Locked notes are not listed.
 
+import AppKit
 import CPandoreNative
 import Foundation
 
@@ -71,10 +72,25 @@ func granted(_ name: String) -> Bool { call("granted", ["name": name]).1 as? Boo
 
 struct ScriptError: Error { let number: Int }
 
+/// `tell application "Notes"` starts Notes in front when it is closed, so
+/// every read would pop its window. Start it hidden and in the background
+/// first; the script then finds it running.
+func launchHidden() {
+    guard NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Notes").isEmpty else { return }
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    p.arguments = ["-g", "-j", "-b", "com.apple.Notes"]
+    p.standardOutput = FileHandle.nullDevice
+    p.standardError = FileHandle.nullDevice
+    do { try p.run() } catch { return }
+    p.waitUntilExit()
+}
+
 /// Runs one AppleScript with osascript. Values go in as arguments of its run
 /// handler, never inside the script text. Returns its output, or the
 /// AppleScript error number found in its error text.
 func osascript(_ source: String, _ args: [String] = []) -> Result<String, ScriptError> {
+    launchHidden()
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
     p.arguments = ["-e", source] + args

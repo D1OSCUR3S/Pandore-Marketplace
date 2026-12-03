@@ -1,0 +1,26 @@
+manifest_version = 1
+id = "org.pandore.apple-calendar"
+version = "0.1.0"
+name = "addon.name"
+icon = "icon.svg"
+description = "addon.description"
+license = "MIT"
+tier = "native"
+api = ">=0.1.0, <0.2.0"
+
+[[wings]]
+id = "next"
+name = "wing.next"
+size = 2
+conditional = true
+place = "left-2"
+
+[[binaries]]
+os = "macos"
+arch = "arm64"
+path = "bin/pandore-apple-calendar"
+entry = "pandore-process-1"
+
+[localization]
+default_locale = "en"
+resources = "locales"
