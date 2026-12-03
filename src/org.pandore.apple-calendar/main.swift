@@ -9,17 +9,24 @@
 import CPandoreNative
 @preconcurrency import EventKit
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// Days read, today included.
 let days = 7
-/// Redraws so the next event stays current, and reads again after midnight.
+/// Reads again and redraws, so past events leave and the wing stays current.
 let tickTimer = 1
+/// Visible height of the list, the height of a classic page (the music cover):
+/// the panel keeps its size and the list scrolls. Needs Pandore 0.1.7.
+let listHeight = 112
 
 /// One event. Times are wall-clock seconds from today's midnight, so a
 /// daylight saving change never shifts them.
 struct Event {
     var title: String
     var calendar: String
+    /// The calendar's color as a base64 PNG dot, or nil.
+    var dot: String?
     var start: Int
     var end: Int
     var allDay: Bool
@@ -30,8 +37,10 @@ nonisolated(unsafe) var events: [Event] = []
 nonisolated(unsafe) var loaded = false
 /// String key of the last error.
 nonisolated(unsafe) var problem: String?
-/// The day the events were read, to read again after midnight.
-nonisolated(unsafe) var readDay = Calendar.current.startOfDay(for: Date())
+/// Wing settings: "next" shows the next event always, "soon" only when it
+/// starts within `soonMinutes` (or is running).
+nonisolated(unsafe) var wingMode = "next"
+nonisolated(unsafe) var soonMinutes = 30
 let work = DispatchQueue(label: "pandore.apple-calendar")
 
 // ---- host ----
@@ -54,6 +63,31 @@ func call(_ name: String, _ args: [String: Any]) -> (Int32, Any?) {
 }
 
 // ---- EventKit ----
+
+/// Color dots already drawn, by color.
+nonisolated(unsafe) var dots: [String: String] = [:]
+
+/// A filled circle of `color` as a base64 PNG, for an `image` node.
+func dot(_ color: CGColor?) -> String? {
+    guard let color, let rgb = color.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil)
+    else { return nil }
+    let tag = rgb.components?.map { String(format: "%.3f", $0) }.joined(separator: ",") ?? ""
+    if let cached = dots[tag] { return cached }
+    let side = 24
+    guard let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    ctx.setFillColor(rgb)
+    ctx.fillEllipse(in: CGRect(x: 2, y: 2, width: side - 4, height: side - 4))
+    let out = NSMutableData()
+    guard let image = ctx.makeImage(),
+          let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(dest, image, nil)
+    guard CGImageDestinationFinalize(dest) else { return nil }
+    let encoded = (out as Data).base64EncodedString()
+    dots[tag] = encoded
+    return encoded
+}
 
 nonisolated(unsafe) let store = EKEventStore()
 
@@ -86,11 +120,10 @@ func reload() {
     let end = Calendar.current.date(byAdding: .day, value: days, to: today) ?? today
     let found = store.events(matching: store.predicateForEvents(withStart: today, end: end, calendars: nil))
     events = found.map { e in
-        Event(title: e.title ?? "", calendar: e.calendar?.title ?? "",
+        Event(title: e.title ?? "", calendar: e.calendar?.title ?? "", dot: dot(e.calendar?.cgColor),
               start: seconds(e.startDate, from: today), end: seconds(e.endDate, from: today), allDay: e.isAllDay)
     }.sorted { ($0.start, $0.allDay ? 0 : 1, $0.title) < ($1.start, $1.allDay ? 0 : 1, $1.title) }
     problem = nil
-    readDay = today
     loaded = true
 }
 
@@ -132,60 +165,85 @@ func title(_ e: Event) -> [String: Any] {
     e.title.isEmpty ? key("apple-calendar.untitled") : value(e.title)
 }
 
-/// One event in the list: time on the left, title and calendar on the right.
-func row(_ e: Event, day: Int, now: Int) -> [String: Any] {
-    // An event that started on an earlier day shows "until" its end, or all day.
-    let time: [String: Any]
+/// "in 25 min" in the user's language, for an event that starts soon.
+func relative(_ start: Int, now: Int) -> String {
+    let f = RelativeDateTimeFormatter()
+    f.unitsStyle = .short
+    return f.localizedString(fromTimeInterval: TimeInterval(start - now))
+}
+
+/// One event: the calendar's color, the title, then when and which calendar.
+func row(_ e: Event, day: Int, now: Int, first: Bool) -> [String: Any] {
+    var when: [[String: Any]] = []
+    let small: [String: Any] = ["size": "small", "color": "secondary"]
     if e.allDay || (e.start < day * 86400 && e.end > (day + 1) * 86400) {
-        time = key("apple-calendar.all-day")
+        when.append(text(key("apple-calendar.all-day"), small))
+    } else if e.start <= now && day == 0 {
+        // Running now.
+        when.append(text(key("apple-calendar.now"), ["size": "small", "weight": "bold"]))
+        when.append(text(value("→ " + clock(e.end)), small))
     } else if e.start < day * 86400 {
-        time = value("→ " + clock(e.end))
+        when.append(text(value("→ " + clock(e.end)), small))
     } else {
-        time = value(clock(e.start))
+        var t = clock(e.start) + " – " + clock(e.end)
+        // The next event of today, within the hour: how long until it starts.
+        if first && day == 0 && e.start - now <= 3600 { t += " · " + relative(e.start, now: now) }
+        when.append(text(value(t), small))
     }
-    let past = e.end <= now
-    return ["type": "row", "children": [
-        text(time, ["color": "secondary", "monospace": true]),
-        ["type": "column", "children": [
-            text(title(e), ["weight": past ? "normal" : "bold", "color": past ? "secondary" : "default", "marquee": true]),
-            text(value(e.calendar), ["size": "small", "color": "secondary"]),
-        ]],
+    if !e.calendar.isEmpty { when.append(text(value("· " + e.calendar), small.merging(["marquee": true]) { $1 })) }
+    var children: [[String: Any]] = []
+    if let d = e.dot { children.append(["type": "image", "data": d, "size": 8]) }
+    children.append(["type": "column", "children": [
+        text(title(e), ["weight": "bold", "marquee": true]),
+        ["type": "row", "children": when],
+    ]])
+    return ["type": "row", "children": children]
+}
+
+/// The wing beside the notch: the running or next timed event, by the wing
+/// setting. Nil when there is nothing to show.
+func wing(now: Int) -> [String: Any]? {
+    guard let next = events.first(where: { !$0.allDay && $0.end > now }) else { return nil }
+    if wingMode == "soon" && next.start > now + soonMinutes * 60 { return nil }
+    var time = next.start <= now ? "→ " + clock(next.end) : clock(next.start)
+    // Not today: the day goes first, "Tue 14:00".
+    let day = Int(floor(Double(next.start) / 86400))
+    if next.start > now && day > 0 {
+        let date = Calendar.current.date(byAdding: .day, value: day, to: Calendar.current.startOfDay(for: Date())) ?? Date()
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate("EEE")
+        time = f.string(from: date) + " " + time
+    }
+    return ["type": "wing", "id": "next", "children": [
+        text(value(time), ["color": "secondary"]),
+        text(title(next), ["marquee": true]),
     ]]
 }
 
 func render() {
     let now = nowSeconds()
     var body: [[String: Any]] = []
-    // Beside the notch: the event running now or the next one today.
-    if let next = events.first(where: { !$0.allDay && $0.end > now && $0.start < 86400 }) {
-        let time = next.start <= now ? "→ " + clock(next.end) : clock(next.start)
-        body.append(["type": "wing", "id": "next", "children": [
-            text(value(time), ["color": "secondary"]),
-            text(title(next), ["marquee": true]),
-        ]])
-    }
-    body.append(["type": "row", "children": [
-        text(key("apple-calendar.title"), ["size": "large", "weight": "bold"]),
-        ["type": "spacer"],
-        ["type": "button", "id": "reload", "label": key("apple-calendar.reload"), "icon": "restart"],
-    ]])
+    if let w = wing(now: now) { body.append(w) }
     if let p = problem {
         body.append(text(key(p), ["size": "small", "color": "error"]))
-    }
-    if !loaded {
+    } else if !loaded {
         body.append(text(key("apple-calendar.loading"), ["color": "secondary"]))
-    } else if problem == nil {
+    } else {
+        // Past events leave the list: the first one is always running or next.
+        let upcoming = events.filter { $0.end > now }
         var list: [[String: Any]] = []
         for d in 0..<days {
-            let dayEvents = events.filter { $0.end > d * 86400 && $0.start < (d + 1) * 86400 }
-            if dayEvents.isEmpty && d > 0 { continue }
-            list.append(text(dayTitle(d), ["weight": "bold"]))
-            if dayEvents.isEmpty {
-                list.append(text(key("apple-calendar.free"), ["color": "secondary"]))
-            }
-            list += dayEvents.map { row($0, day: d, now: now) }
+            let dayEvents = upcoming.filter { $0.end > d * 86400 && $0.start < (d + 1) * 86400 }
+            if dayEvents.isEmpty { continue }
+            let firstDay = list.isEmpty
+            list.append(text(dayTitle(d), ["size": "small", "weight": "bold", "color": "secondary"]))
+            list += dayEvents.enumerated().map { row($1, day: d, now: now, first: firstDay && $0 == 0) }
         }
-        body.append(["type": "scroll", "child": ["type": "column", "children": list]])
+        if list.isEmpty {
+            body.append(text(key("apple-calendar.free"), ["color": "secondary"]))
+        } else {
+            body.append(["type": "scroll", "height": listHeight, "child": ["type": "column", "children": list]])
+        }
     }
     let data = json(["type": "column", "children": body])
     _ = data.withUnsafeBytes { raw in
@@ -216,6 +274,8 @@ func makeAddon() -> PandoreNativeAddon {
         else { return }
         let type = event["type"] as? String
         let node = event["node"] as? String, kind = event["kind"] as? String
+        let values = event["values"] as? [String: Any]
+        let mode = values?["wing"] as? String, minutes = (values?["soon-minutes"] as? NSNumber)?.intValue
         if type == "start" {
             // The host wants a tree before `start` is done: render the loading
             // page now, read after.
@@ -227,8 +287,13 @@ func makeAddon() -> PandoreNativeAddon {
         work.async {
             switch (type, node, kind) {
             case ("timer", _, _):
-                if readDay != Calendar.current.startOfDay(for: Date()) { reload() }
-            case ("widget", "reload", "press"), ("grants-changed", _, _):
+                // Pandore sends no event when the page opens: read every
+                // minute (a few milliseconds), on top of the change notifications.
+                reload()
+            case ("settings", _, _):
+                wingMode = mode ?? wingMode
+                soonMinutes = minutes ?? soonMinutes
+            case ("grants-changed", _, _):
                 reload()
             default:
                 return

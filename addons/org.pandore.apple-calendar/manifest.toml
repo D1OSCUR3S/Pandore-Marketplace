@@ -1,6 +1,6 @@
 manifest_version = 1
 id = "org.pandore.apple-calendar"
-version = "0.1.0"
+version = "0.1.1"
 name = "addon.name"
 icon = "icon.svg"
 description = "addon.description"
@@ -24,3 +24,22 @@ entry = "pandore-process-1"
 [localization]
 default_locale = "en"
 resources = "locales"
+
+[[settings]]
+id = "wing"
+title = "settings.wing"
+kind = "choice"
+default = "next"
+options = [
+    { value = "next", title = "settings.wing.next" },
+    { value = "soon", title = "settings.wing.soon" },
+]
+
+[[settings]]
+id = "soon-minutes"
+title = "settings.soon-minutes"
+kind = "number"
+min = 5
+max = 240
+step = 5
+default = 30
