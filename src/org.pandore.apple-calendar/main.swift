@@ -228,7 +228,8 @@ func wings(now: Int) -> [[String: Any]] {
     ]
 }
 
-/// Events of the list by the index in their `pressable` id, from the last render.
+/// Events of the list by the index in their `pressable` id, from the last
+/// render. A `plain` pressable needs Pandore 0.1.8.
 nonisolated(unsafe) var shown: [Event] = []
 
 /// Shows the event in Calendar. A repeating event opens on its series.
@@ -261,7 +262,7 @@ func render() {
             let firstDay = list.isEmpty
             list.append(text(dayTitle(d), ["size": "small", "weight": "bold", "color": "secondary"]))
             for (i, e) in dayEvents.enumerated() {
-                list.append(["type": "pressable", "id": "event-\(shown.count)",
+                list.append(["type": "pressable", "id": "event-\(shown.count)", "plain": true,
                              "child": row(e, day: d, now: now, first: firstDay && i == 0)])
                 shown.append(e)
             }
