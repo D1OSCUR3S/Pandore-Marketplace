@@ -3,7 +3,7 @@
   "addons": [
     {
       "id": "org.pandore.apple-calendar",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "tier": "native",
       "api": ">=0.1.0, <0.2.0",
       "capabilities": {
@@ -13,8 +13,8 @@
       "artifacts": [
         {
           "platform": "macos-arm64",
-          "url": "https://github.com/D1OSCUR3S/Pandore-Marketplace/releases/download/org.pandore.apple-calendar-0.1.0/org.pandore.apple-calendar-0.1.0.tar.gz",
-          "sha256": "a068816cf5509b3b9916f206463613a19cb61e5a8c6e83e65a0d353bb99aa36f"
+          "url": "https://github.com/D1OSCUR3S/Pandore-Marketplace/releases/download/org.pandore.apple-calendar-0.1.1/org.pandore.apple-calendar-0.1.1.tar.gz",
+          "sha256": "86459639f12bfb97a83727df16cdb68617a04020545fc20bf3ef401ddfd9dddb"
         }
       ],
       "origin": "https://github.com/D1OSCUR3S/Pandore-Marketplace",
