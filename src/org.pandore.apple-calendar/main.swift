@@ -30,6 +30,8 @@ struct Event {
     var start: Int
     var end: Int
     var allDay: Bool
+    /// Where it takes place, or empty.
+    var location: String
     /// EventKit's id, to show the event in Calendar.
     var id: String
 }
@@ -124,7 +126,7 @@ func reload() {
     events = found.map { e in
         Event(title: e.title ?? "", calendar: e.calendar?.title ?? "", dot: dot(e.calendar?.cgColor),
               start: seconds(e.startDate, from: today), end: seconds(e.endDate, from: today), allDay: e.isAllDay,
-              id: e.calendarItemIdentifier)
+              location: e.location ?? "", id: e.calendarItemIdentifier)
     }.sorted { ($0.start, $0.allDay ? 0 : 1, $0.title) < ($1.start, $1.allDay ? 0 : 1, $1.title) }
     problem = nil
     loaded = true
@@ -150,10 +152,13 @@ func dayTitle(_ d: Int) -> [String: Any] {
     if d == 0 { return key("apple-calendar.today") }
     if d == 1 { return key("apple-calendar.tomorrow") }
     let date = Calendar.current.date(byAdding: .day, value: d, to: Calendar.current.startOfDay(for: Date())) ?? Date()
-    let f = DateFormatter()
-    f.setLocalizedDateFormatFromTemplate("EEEEdMMMM")
-    return value(f.string(from: date).capitalized)
+    return value(longDay.string(from: date).capitalized)
 }
+
+// Formatters are slow to make: one each, on the work queue only.
+let longDay = { let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEEEdMMMM"); return f }()
+let shortDay = { let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEE"); return f }()
+nonisolated(unsafe) let relativeTime = { let f = RelativeDateTimeFormatter(); f.unitsStyle = .short; return f }()
 
 // ---- tree ----
 
@@ -168,14 +173,13 @@ func title(_ e: Event) -> [String: Any] {
     e.title.isEmpty ? key("apple-calendar.untitled") : value(e.title)
 }
 
-/// "in 25 min" in the user's language, for an event that starts soon.
+/// "In 25 min" in the user's language, for an event that starts soon.
 func relative(_ start: Int, now: Int) -> String {
-    let f = RelativeDateTimeFormatter()
-    f.unitsStyle = .short
-    return f.localizedString(fromTimeInterval: TimeInterval(start - now))
+    let t = relativeTime.localizedString(fromTimeInterval: TimeInterval(start - now))
+    return t.prefix(1).uppercased() + t.dropFirst()
 }
 
-/// One event: the calendar's color, the title, then when and which calendar.
+/// One event: the calendar's color, the title, when and which calendar, then where.
 func row(_ e: Event, day: Int, now: Int, first: Bool) -> [String: Any] {
     var when: [[String: Any]] = []
     let small: [String: Any] = ["size": "small", "color": "secondary"]
@@ -184,22 +188,22 @@ func row(_ e: Event, day: Int, now: Int, first: Bool) -> [String: Any] {
     } else if e.start <= now && day == 0 {
         // Running now.
         when.append(text(key("apple-calendar.now"), ["size": "small", "weight": "bold"]))
-        when.append(text(value("→ " + clock(e.end)), small))
+        when.append(text(key("apple-calendar.left"), small))
+        when.append(text(value(short((e.end - now + 59) / 60)), small))
     } else if e.start < day * 86400 {
         when.append(text(value("→ " + clock(e.end)), small))
     } else {
         var t = clock(e.start) + " – " + clock(e.end)
-        // The next event of today, within the hour: how long until it starts.
-        if first && day == 0 && e.start - now <= 3600 { t += " · " + relative(e.start, now: now) }
+        // The next event of today, within the hour: how long until it starts, first.
+        if first && day == 0 && e.start - now <= 3600 { t = relative(e.start, now: now) + " · " + t }
         when.append(text(value(t), small))
     }
     if !e.calendar.isEmpty { when.append(text(value("· " + e.calendar), small.merging(["marquee": true]) { $1 })) }
     var children: [[String: Any]] = []
     if let d = e.dot { children.append(["type": "image", "data": d, "size": 8]) }
-    children.append(["type": "column", "children": [
-        text(title(e), ["weight": "bold", "marquee": true]),
-        ["type": "row", "children": when],
-    ]])
+    var lines: [[String: Any]] = [text(title(e), ["weight": "bold", "marquee": true]), ["type": "row", "children": when]]
+    if !e.location.isEmpty { lines.append(text(value(e.location), small.merging(["marquee": true]) { $1 })) }
+    children.append(["type": "column", "children": lines])
     return ["type": "row", "children": children]
 }
 
@@ -234,9 +238,7 @@ func wings(now: Int) -> [[String: Any]] {
     } else {
         // Not today: "Tue 14:00".
         let date = Calendar.current.date(byAdding: .day, value: day, to: Calendar.current.startOfDay(for: Date())) ?? Date()
-        let f = DateFormatter()
-        f.setLocalizedDateFormatFromTemplate("EEE")
-        time = f.string(from: date) + " " + clock(next.start)
+        time = shortDay.string(from: date) + " " + clock(next.start)
     }
     return [
         ["type": "wing", "id": "next", "children": [text(value(time), ["weight": "bold"])]],
