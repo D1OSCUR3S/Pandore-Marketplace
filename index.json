@@ -3,7 +3,7 @@
   "addons": [
     {
       "id": "org.pandore.apple-notes",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "tier": "native",
       "api": ">=0.1.0, <0.2.0",
       "capabilities": {
@@ -24,8 +24,8 @@
       "artifacts": [
         {
           "platform": "macos-arm64",
-          "url": "https://github.com/D1OSCUR3S/Pandore-Marketplace/releases/download/org.pandore.apple-notes-0.1.2/org.pandore.apple-notes-0.1.2.tar.gz",
-          "sha256": "121f99bf54c03747f97032853b9b30ff874ab841b69978d66d8afe2ef5b10ef9"
+          "url": "https://github.com/D1OSCUR3S/Pandore-Marketplace/releases/download/org.pandore.apple-notes-0.1.3/org.pandore.apple-notes-0.1.3.tar.gz",
+          "sha256": "c558ae4535b47907b8a8755d439f2d904d816c0ed7346be9c9bd3516f8bb2f84"
         }
       ],
       "origin": "https://github.com/D1OSCUR3S/Pandore-Marketplace",
