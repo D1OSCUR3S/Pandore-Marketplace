@@ -1,6 +1,6 @@
 manifest_version = 1
 id = "org.pandore.apple-calendar"
-version = "0.1.1"
+version = "0.1.2"
 name = "addon.name"
 icon = "icon.svg"
 description = "addon.description"
@@ -14,6 +14,14 @@ name = "wing.next"
 size = 2
 conditional = true
 place = "left-2"
+
+# Wider variant: the time and the title. Not placed by default: the user
+# swaps it for "next" in the Wings settings.
+[[wings]]
+id = "next-wide"
+name = "wing.next-wide"
+size = 3
+conditional = true
 
 [[binaries]]
 os = "macos"
@@ -38,8 +46,13 @@ options = [
 [[settings]]
 id = "soon-minutes"
 title = "settings.soon-minutes"
-kind = "number"
-min = 5
-max = 240
-step = 5
-default = 30
+kind = "choice"
+default = "30"
+options = [
+    { value = "5", title = "settings.soon-minutes.5" },
+    { value = "10", title = "settings.soon-minutes.10" },
+    { value = "15", title = "settings.soon-minutes.15" },
+    { value = "30", title = "settings.soon-minutes.30" },
+    { value = "60", title = "settings.soon-minutes.60" },
+    { value = "120", title = "settings.soon-minutes.120" },
+]
