@@ -1,5 +1,5 @@
 "addon.name" = "Apple Notes"
-"addon.description" = "Reads and writes your Apple Notes through Apple Events, as plain text. Saving a note replaces its formatting. Notes with attachments are read only, locked notes are not shown. Pin one to keep it beside the notch."
+"addon.description" = "Your Apple Notes in the notch. Pin one to keep it beside the notch."
 "reason.copy-note" = "To copy a note when you press Copy."
 "apple-notes.title" = "Apple Notes"
 "apple-notes.new" = "New note"

@@ -1,5 +1,5 @@
 "addon.name" = "Notes Apple"
-"addon.description" = "Lit et écrit vos Notes Apple par Apple Events, en texte brut. Enregistrer une note remplace sa mise en forme. Les notes avec pièces jointes sont en lecture seule, les notes verrouillées ne sont pas affichées. Épinglez-en une pour la garder à côté de l'encoche."
+"addon.description" = "Vos Notes Apple dans l'encoche. Épinglez-en une pour la garder à côté de l'encoche."
 "reason.copy-note" = "Pour copier une note quand vous appuyez sur Copier."
 "apple-notes.title" = "Notes Apple"
 "apple-notes.new" = "Nouvelle note"
