@@ -203,21 +203,40 @@ func row(_ e: Event, day: Int, now: Int, first: Bool) -> [String: Any] {
     return ["type": "row", "children": children]
 }
 
-/// The wings beside the notch: the running or next timed event, by the wing
-/// setting. "next" (2 slots) shows the time only, so it is never cut;
-/// "next-wide" (3 slots) the time then the title. Empty when there is nothing
-/// to show.
+/// "30m", "1h05", "2h": a duration in whole minutes, for the wings.
+func short(_ minutes: Int) -> String {
+    minutes < 60 ? "\(minutes)m" : "\(minutes / 60)h" + (minutes % 60 == 0 ? "" : String(format: "%02d", minutes % 60))
+}
+
+/// The event the wings show: the running one until half the time from its
+/// start to the next start, then the next one.
+func wingEvent(now: Int) -> Event? {
+    let timed = events.filter { !$0.allDay && $0.end > now }
+    let next = timed.first { $0.start > now }
+    guard let running = timed.last(where: { $0.start <= now }) else { return next }
+    if let next, now >= running.start + (next.start - running.start) / 2 { return next }
+    return running
+}
+
+/// The wings beside the notch, by the wing setting. "next" (2 slots) shows
+/// the time only, so it is never cut; "next-wide" (3 slots) the time then the
+/// title. The time is how long until it starts, or how long since it started;
+/// not today, the day and the start time. Empty when there is nothing to show.
 func wings(now: Int) -> [[String: Any]] {
-    guard let next = events.first(where: { !$0.allDay && $0.end > now }) else { return [] }
+    guard let next = wingEvent(now: now) else { return [] }
     if wingMode == "soon" && next.start > now + soonMinutes * 60 { return [] }
-    var time = next.start <= now ? "→ " + clock(next.end) : clock(next.start)
-    // Not today: the day goes first, "Tue 14:00".
+    let time: String
     let day = Int(floor(Double(next.start) / 86400))
-    if next.start > now && day > 0 {
+    if next.start <= now {
+        time = short((now - next.start) / 60)
+    } else if day == 0 {
+        time = short((next.start - now + 59) / 60)
+    } else {
+        // Not today: "Tue 14:00".
         let date = Calendar.current.date(byAdding: .day, value: day, to: Calendar.current.startOfDay(for: Date())) ?? Date()
         let f = DateFormatter()
         f.setLocalizedDateFormatFromTemplate("EEE")
-        time = f.string(from: date) + " " + time
+        time = f.string(from: date) + " " + clock(next.start)
     }
     return [
         ["type": "wing", "id": "next", "children": [text(value(time), ["weight": "bold"])]],
