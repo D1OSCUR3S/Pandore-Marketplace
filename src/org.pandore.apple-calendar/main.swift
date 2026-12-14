@@ -14,14 +14,19 @@ import UniformTypeIdentifiers
 
 /// Days read, today included.
 let days = 7
-/// Reads again and redraws, so past events leave and the wing stays current.
+/// Redraws when the minute changes, so past events leave and the wing stays
+/// current. A short tick puts the wing right within seconds of a wake.
 let tickTimer = 1
+let tickMs = 5_000
+/// The calendars are read again after this many seconds.
+let reloadEvery: TimeInterval = 60
 /// Visible height of the list, the height of a classic page (the music cover):
 /// the panel keeps its size and the list scrolls. Needs Pandore 0.1.7.
 let listHeight = 112
 
-/// One event. Times are wall-clock seconds from today's midnight, so a
-/// daylight saving change never shifts them.
+/// One event. `start` and `end` are wall-clock seconds from today's midnight,
+/// so a daylight saving change never shifts them; `rebase` recounts them from
+/// `from` and `to` when the day changes, as after a night asleep.
 struct Event {
     var title: String
     var calendar: String
@@ -29,6 +34,8 @@ struct Event {
     var dot: String?
     var start: Int
     var end: Int
+    var from: Date
+    var to: Date
     var allDay: Bool
     /// Where it takes place, or empty.
     var location: String
@@ -39,12 +46,20 @@ struct Event {
 // State, touched on the work queue only.
 nonisolated(unsafe) var events: [Event] = []
 nonisolated(unsafe) var loaded = false
+/// When the calendars were last read.
+nonisolated(unsafe) var readAt = Date.distantPast
+/// The midnight `start` and `end` count from.
+nonisolated(unsafe) var eventsDay = Date.distantPast
+/// The minute of the last render, from 1970: a tick redraws only when it changes.
+nonisolated(unsafe) var renderedMinute = -1
 /// String key of the last error.
 nonisolated(unsafe) var problem: String?
 /// Wing settings: "next" shows the next event always, "soon" only when it
 /// starts within `soonMinutes` (or is running).
 nonisolated(unsafe) var wingMode = "next"
 nonisolated(unsafe) var soonMinutes = 30
+/// The wing shows the time left in a running event instead of the time since it started.
+nonisolated(unsafe) var showLeft = false
 let work = DispatchQueue(label: "pandore.apple-calendar")
 
 // ---- host ----
@@ -107,6 +122,8 @@ func seconds(_ date: Date, from today: Date) -> Int {
 /// Reads the events of today and the next days. Repeating events come
 /// expanded, one per occurrence. Asks for access the first time.
 func reload() {
+    // Set before the access check, so a pending prompt is not asked again every tick.
+    readAt = Date()
     switch EKEventStore.authorizationStatus(for: .event) {
     case .notDetermined:
         // The prompt answers later; its handler reads again.
@@ -125,14 +142,28 @@ func reload() {
     let found = store.events(matching: store.predicateForEvents(withStart: today, end: end, calendars: nil))
     events = found.map { e in
         Event(title: e.title ?? "", calendar: e.calendar?.title ?? "", dot: dot(e.calendar?.cgColor),
-              start: seconds(e.startDate, from: today), end: seconds(e.endDate, from: today), allDay: e.isAllDay,
+              start: seconds(e.startDate, from: today), end: seconds(e.endDate, from: today),
+              from: e.startDate, to: e.endDate, allDay: e.isAllDay,
               location: e.location ?? "", id: e.calendarItemIdentifier)
     }.sorted { ($0.start, $0.allDay ? 0 : 1, $0.title) < ($1.start, $1.allDay ? 0 : 1, $1.title) }
+    eventsDay = today
     problem = nil
     loaded = true
 }
 
 // ---- time ----
+
+/// Counts `start` and `end` from today's midnight again if the day changed
+/// since they were counted.
+func rebase() {
+    let today = Calendar.current.startOfDay(for: Date())
+    guard today != eventsDay else { return }
+    eventsDay = today
+    for i in events.indices {
+        events[i].start = seconds(events[i].from, from: today)
+        events[i].end = seconds(events[i].to, from: today)
+    }
+}
 
 /// Wall-clock seconds since today's midnight.
 func nowSeconds() -> Int {
@@ -224,7 +255,8 @@ func wingEvent(now: Int) -> Event? {
 
 /// The wings beside the notch, by the wing setting. "next" (2 slots) shows
 /// the time only, so it is never cut; "next-wide" (3 slots) the time then the
-/// title. The time is how long until it starts, or how long since it started;
+/// title. The time is how long until it starts, or how long since it started
+/// (how long it has left with the `running` setting on "left");
 /// not today, the day and the start time. Empty when there is nothing to show.
 func wings(now: Int) -> [[String: Any]] {
     guard let next = wingEvent(now: now) else { return [] }
@@ -232,7 +264,7 @@ func wings(now: Int) -> [[String: Any]] {
     let time: String
     let day = Int(floor(Double(next.start) / 86400))
     if next.start <= now {
-        time = short((now - next.start) / 60)
+        time = showLeft ? short((next.end - now + 59) / 60) : short((now - next.start) / 60)
     } else if day == 0 {
         time = short((next.start - now + 59) / 60)
     } else {
@@ -265,6 +297,8 @@ func open(_ e: Event) {
 }
 
 func render() {
+    rebase()
+    renderedMinute = Int(Date().timeIntervalSince1970 / 60)
     let now = nowSeconds()
     var body: [[String: Any]] = []
     body += wings(now: now)
@@ -326,12 +360,13 @@ func makeAddon() -> PandoreNativeAddon {
         let values = event["values"] as? [String: Any]
         // A choice comes as a string; an older install may still hold a number.
         let mode = values?["wing"] as? String
+        let running = values?["running"] as? String
         let minutes = (values?["soon-minutes"] as? String).flatMap(Int.init) ?? (values?["soon-minutes"] as? NSNumber)?.intValue
         if type == "start" {
             // The host wants a tree before `start` is done: render the loading
             // page now, read after.
             work.sync { render(); started = true }
-            call("timer_set", ["id": tickTimer, "interval_ms": 60_000, "repeat": true])
+            call("timer_set", ["id": tickTimer, "interval_ms": tickMs, "repeat": true])
             work.async { reload(); render() }
             return
         }
@@ -339,11 +374,17 @@ func makeAddon() -> PandoreNativeAddon {
             switch (type, node, kind) {
             case ("timer", _, _):
                 // Pandore sends no event when the page opens: read every
-                // minute (a few milliseconds), on top of the change notifications.
-                reload()
+                // minute (a few milliseconds), on top of the change
+                // notifications, and at once after a sleep.
+                if Date().timeIntervalSince(readAt) >= reloadEvery {
+                    reload()
+                } else if Int(Date().timeIntervalSince1970 / 60) == renderedMinute {
+                    return
+                }
             case ("settings", _, _):
                 wingMode = mode ?? wingMode
                 soonMinutes = minutes ?? soonMinutes
+                showLeft = running.map { $0 == "left" } ?? showLeft
             case ("grants-changed", _, _):
                 reload()
             case ("widget", let n?, "press") where n.hasPrefix("event-"):

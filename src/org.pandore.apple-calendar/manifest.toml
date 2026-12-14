@@ -1,6 +1,6 @@
 manifest_version = 1
 id = "org.pandore.apple-calendar"
-version = "0.1.5"
+version = "0.1.6"
 name = "addon.name"
 icon = "icon.svg"
 description = "addon.description"
@@ -55,4 +55,14 @@ options = [
     { value = "30", title = "settings.soon-minutes.30" },
     { value = "60", title = "settings.soon-minutes.60" },
     { value = "120", title = "settings.soon-minutes.120" },
+]
+
+[[settings]]
+id = "running"
+title = "settings.running"
+kind = "choice"
+default = "elapsed"
+options = [
+    { value = "elapsed", title = "settings.running.elapsed" },
+    { value = "left", title = "settings.running.left" },
 ]
