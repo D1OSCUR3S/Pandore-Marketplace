@@ -21,3 +21,6 @@
 "settings.soon-minutes.60" = "1 h"
 "settings.soon-minutes.120" = "2 h"
 "notion-calendar.left" = "Left"
+"settings.running" = "Running event"
+"settings.running.elapsed" = "Time since it started"
+"settings.running.left" = "Time left"
