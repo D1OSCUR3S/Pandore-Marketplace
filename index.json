@@ -3,7 +3,7 @@
   "addons": [
     {
       "id": "org.pandore.apple-calendar",
-      "version": "0.1.5",
+      "version": "0.1.6",
       "tier": "native",
       "api": ">=0.1.8, <0.2.0",
       "capabilities": {
@@ -13,8 +13,8 @@
       "artifacts": [
         {
           "platform": "macos-arm64",
-          "url": "https://github.com/D1OSCUR3S/Pandore-Marketplace/releases/download/org.pandore.apple-calendar-0.1.5/org.pandore.apple-calendar-0.1.5.tar.gz",
-          "sha256": "9c6fba817a7321369fa48b7c0673dce68af73d7b38fd182ace4fabf921c07107"
+          "url": "https://github.com/D1OSCUR3S/Pandore-Marketplace/releases/download/org.pandore.apple-calendar-0.1.6/org.pandore.apple-calendar-0.1.6.tar.gz",
+          "sha256": "19f3d2f95896765e6f1899355996c68a48fa8a3dfc85acfe2438a49f0127485b"
         }
       ],
       "origin": "https://github.com/D1OSCUR3S/Pandore-Marketplace",
@@ -68,7 +68,7 @@
     },
     {
       "id": "org.pandore.notion-calendar",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "tier": "native",
       "api": ">=0.1.8, <0.2.0",
       "capabilities": {
@@ -78,8 +78,8 @@
       "artifacts": [
         {
           "platform": "macos-arm64",
-          "url": "https://github.com/D1OSCUR3S/Pandore-Marketplace/releases/download/org.pandore.notion-calendar-0.1.0/org.pandore.notion-calendar-0.1.0.tar.gz",
-          "sha256": "7dfcc63d67a8ebe1b89ef8a1d89c698fe8d22188cadc94b657231e973a8f86ea"
+          "url": "https://github.com/D1OSCUR3S/Pandore-Marketplace/releases/download/org.pandore.notion-calendar-0.1.1/org.pandore.notion-calendar-0.1.1.tar.gz",
+          "sha256": "f82c1908ea559625b46287b493e2da760dadaff281465081406abfb0267832c9"
         }
       ],
       "origin": "https://github.com/D1OSCUR3S/Pandore-Marketplace",
